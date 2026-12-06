@@ -34,7 +34,10 @@ const names = {
 
 function beep(freq, time = 0.08) {
   try {
-    const audio = new (window.AudioContext || window.webkitAudioContext)();
+    const AudioContextClass =
+      window.AudioContext || window.webkitAudioContext;
+
+    const audio = new AudioContextClass();
     const osc = audio.createOscillator();
     const gain = audio.createGain();
 
