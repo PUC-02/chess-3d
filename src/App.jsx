@@ -31,10 +31,17 @@ function beep(freq, time = 0.08) {
 
 function MovingPiece({ target, children }) {
   const ref = useRef();
+  const targetVector = useMemo(
+    () => new Vector3(target[0], target[1], target[2]),
+    [target[0], target[1], target[2]]
+  );
 
   useFrame((_, delta) => {
     if (ref.current) {
-      ref.current.position.lerp(target, 1 - Math.pow(0.001, delta));
+      ref.current.position.lerp(
+        targetVector,
+        1 - Math.pow(0.001, delta)
+      );
     }
   });
 
