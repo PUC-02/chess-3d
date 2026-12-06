@@ -32,9 +32,13 @@ body,
 }
 
 button {
-  min-width: 54px;
-  min-height: 44px;
   border: 0;
+  font-family: inherit;
+}
+
+.top button {
+  min-width: 64px;
+  min-height: 44px;
   border-radius: 12px;
   background: #1f2937;
   color: white;
@@ -43,10 +47,68 @@ button {
 
 .board {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
 }
 
-canvas {
-  touch-action: none;
+.row {
+  flex: 1;
+  display: flex;
+}
+
+.square {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e5e7eb;
+  font-size: clamp(28px, 9vw, 52px);
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+
+.square.dark {
+  background: #4b5563;
+}
+
+.square.target {
+  background: #22c55e;
+}
+
+.square.selected {
+  background: #3b82f6;
+}
+
+.square.last {
+  background: #f59e0b;
+}
+
+.square:active {
+  transform: scale(0.96);
+}
+
+.piece {
+  display: block;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.piece.w {
+  color: #ffffff;
+  text-shadow:
+    0 0 2px #000,
+    0 0 4px #000,
+    0 1px 3px #000;
+}
+
+.piece.b {
+  color: #111827;
+  text-shadow: 0 0 2px #ffffff;
+}
+
+.bottom {
+  font-size: 13px;
+  opacity: 0.85;
 }
