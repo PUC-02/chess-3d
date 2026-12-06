@@ -1,5 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
+import { createRoomCode } from "./lib/room";
+import { joinChessRoom } from "./lib/multiplayer";
 
 const files = ["a", "b", "c", "d", "e", "f", "g", "h"];
 const ranks = ["8", "7", "6", "5", "4", "3", "2", "1"];
@@ -59,23 +61,209 @@ function playTone(frequency, duration = 0.08) {
   }
 }
 
-export default function App() {
+function Home({ onPractice, onComputer, onFriend }) {
+  return (
+    <div className="home">
+      <div className="home-logo">
+        <span className="home-icon">♞</span>
+        <h1>Chess <b>Neon</b></h1>
+        <p>Chơi cờ mọi lúc, mọi nơi</p>
+      </div>
+
+      <button className="mode-card practice" onClick={onPractice}>
+        <div className="mode-icon">🎯</div>
+        <div>
+          <h2>Luyện tập</h2>
+          <p>Chơi 2 người trên cùng máy</p>
+        </div>
+        <span className="arrow">→</span>
+      </button>
+
+      <button className="mode-card computer" onClick={onComputer}>
+        <div className="mode-icon">🤖</div>
+        <div>
+          <h2>Chơi với máy</h2>
+          <p>Đấu AI, chọn độ khó</p>
+        </div>
+        <span className="arrow">→</span>
+      </button>
+
+      <button className="mode-card friend" onClick={onFriend}>
+        <div className="mode-icon">👥</div>
+        <div>
+          <h2>Chơi với bạn</h2>
+          <p>Tạo phòng hoặc nhập mã mời</p>
+        </div>
+        <span className="arrow">→</span>
+      </button>
+    </div>
+  );
+}
+
+function FriendMode({ onCreate, onJoin, onBack }) {
+  const [code, setCode] = useState("");
+
+  return (
+    <div className="screen">
+      <button className="back" onClick={onBack}>
+        ← Home
+      </button>
+
+      <h1>Chơi với bạn</h1>
+      <p className="subtitle">
+        Tạo phòng và gửi mã cho bạn, hoặc nhập mã để vào phòng.
+      </p>
+
+      <button className="primary big" onClick={onCreate}>
+        Tạo phòng mới
+      </button>
+
+      <div className="divider">
+        <span>hoặc</span>
+      </div>
+
+      <input
+        className="room-input"
+        value={code}
+        onChange={(event) =>
+          setCode(event.target.value.toUpperCase())
+        }
+        placeholder="Nhập mã phòng"
+        maxLength={6}
+      />
+
+      <button
+        className="primary big"
+        disabled={code.length !== 6}
+        onClick={() => onJoin(code)}
+      >
+        Vào phòng
+      </button>
+    </div>
+  );
+}
+
+function WaitingRoom({ code, players, onBack }) {
+  const inviteLink = `${window.location.origin}${window.location.pathname}?room=${code}`;
+
+  function copyCode() {
+    navigator.clipboard.writeText(code);
+    playTone(700, 0.05);
+  }
+
+  function shareLink() {
+    if (navigator.share) {
+      navigator.share({
+        title: "Chess Neon",
+        text: `Vào phòng cờ: ${code}`,
+        url: inviteLink
+      });
+    } else {
+      navigator.clipboard.writeText(inviteLink);
+    }
+  }
+
+  return (
+    <div className="screen">
+      <button className="back" onClick={onBack}>
+        ← Home
+      </button>
+
+      <h1>Phòng của bạn</h1>
+
+      <div className="room-code">{code}</div>
+
+      <div className="room-actions">
+        <button className="ghost" onClick={copyCode}>
+          Copy mã
+        </button>
+
+        <button className="primary" onClick={shareLink}>
+          Chia sẻ
+        </button>
+      </div>
+
+      <div className="waiting">
+        {players >= 2
+          ? "Đối thủ đã vào phòng!"
+          : "Đang chờ đối thủ vào phòng..."}
+      </div>
+
+      {players >= 2 ? (
+        <button
+          className="primary big"
+          onClick={() => {
+            window.location.href = inviteLink;
+          }}
+        >
+          Bắt đầu chơi
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function GameBoard({
+  mode,
+  roomCode,
+  playerColor,
+  onExit
+}) {
   const game = useMemo(() => new Chess(), []);
   const [fen, setFen] = useState(game.fen());
   const [selected, setSelected] = useState(null);
   const [lastMove, setLastMove] = useState(null);
+  const roomRef = useRef(null);
 
   const board = useMemo(() => game.board(), [fen]);
-  const history = game.history();
 
   const legalMoves = useMemo(() => {
     if (!selected) return [];
     return game.moves({ square: selected, verbose: true });
   }, [selected, fen]);
 
-  const targetSquares = new Set(legalMoves.map((move) => move.to));
+  useEffect(() => {
+    if (mode !== "online" || !roomCode) return;
+
+    roomRef.current = joinChessRoom(roomCode, {
+      onMove(move) {
+        game.move({
+          from: move.from,
+          to: move.to,
+          promotion: move.promotion || "q"
+        });
+
+        setLastMove(move);
+        setFen(game.fen());
+        playTone(520, 0.07);
+
+        if (game.inCheck()) playTone(880, 0.16);
+      },
+      onPlayers() {}
+    });
+
+    return () => {
+      if (roomRef.current) {
+        roomRef.current.leave();
+      }
+    };
+  }, [mode, roomCode, game]);
+
+  function canMove() {
+    if (mode === "practice") return true;
+
+    if (mode === "computer") return game.turn() === "w";
+
+    if (mode === "online") {
+      return game.turn() === playerColor;
+    }
+
+    return false;
+  }
 
   function handleSquare(square) {
+    if (!canMove()) return;
+
     if (selected === square) {
       setSelected(null);
       return;
@@ -90,14 +278,51 @@ export default function App() {
         promotion: "q"
       });
 
+      const moveData = {
+        from: move.from,
+        to: move.to,
+        promotion: "q"
+      };
+
       if (move.captured) playTone(180, 0.14);
       else playTone(520, 0.07);
 
       if (game.inCheck()) playTone(880, 0.16);
 
-      setLastMove(move);
+      setLastMove(moveData);
       setFen(game.fen());
       setSelected(null);
+
+      if (mode === "online" && roomRef.current) {
+        roomRef.current.sendMove(moveData);
+      }
+
+      if (mode === "computer") {
+        setTimeout(() => {
+          const moves = game.moves({ verbose: true });
+
+          if (moves.length > 0) {
+            const randomMove =
+              moves[Math.floor(Math.random() * moves.length)];
+
+            game.move({
+              from: randomMove.from,
+              to: randomMove.to,
+              promotion: "q"
+            });
+
+            setLastMove({
+              from: randomMove.from,
+              to: randomMove.to,
+              promotion: "q"
+            });
+
+            setFen(game.fen());
+            playTone(420, 0.07);
+          }
+        }, 650);
+      }
+
       return;
     }
 
@@ -112,6 +337,8 @@ export default function App() {
   }
 
   function undoMove() {
+    if (mode === "online") return;
+
     if (game.undo()) {
       setLastMove(null);
       setSelected(null);
@@ -120,16 +347,7 @@ export default function App() {
     }
   }
 
-  function newGame() {
-    game.reset();
-    setLastMove(null);
-    setSelected(null);
-    setFen(game.fen());
-    playTone(700, 0.1);
-  }
-
-  const whiteActive = game.turn() === "w";
-  const blackActive = game.turn() === "b";
+  const targets = new Set(legalMoves.map((move) => move.to));
 
   return (
     <div className="app">
@@ -137,29 +355,34 @@ export default function App() {
       <div className="glow glow-two" />
 
       <header className="header">
-        <div className="logo">
-          <span className="logo-icon">♞</span>
-          <span>Chess <b>Neon</b></span>
+        <button className="back" onClick={onExit}>
+          ←
+        </button>
+
+        <div className="mode-label">
+          {mode === "practice"
+            ? "Luyện tập"
+            : mode === "computer"
+              ? "Chơi với máy"
+              : `Phòng ${roomCode}`}
         </div>
 
-        <div className="header-actions">
-          <button className="ghost" onClick={undoMove}>
-            ↩ Undo
-          </button>
-
-          <button className="primary" onClick={newGame}>
-            New
-          </button>
-        </div>
+        <button className="ghost" onClick={undoMove}>
+          ↩
+        </button>
       </header>
 
       <main className="main">
-        <div className={`player-card black ${blackActive ? "active" : ""}`}>
+        <div
+          className={`player-card black ${
+            game.turn() === "b" ? "active" : ""
+          }`}
+        >
           <div className="avatar black-avatar">♚</div>
           <div>
             <div className="player-name">Black</div>
             <div className="player-status">
-              {blackActive ? "Đang đi" : "Chờ lượt"}
+              {game.turn() === "b" ? "Đang đi" : "Chờ lượt"}
             </div>
           </div>
         </div>
@@ -172,11 +395,12 @@ export default function App() {
                   const square = files[x] + ranks[y];
                   const dark = (x + y) % 2 === 1;
 
-                  const isTarget = targetSquares.has(square);
+                  const isTarget = targets.has(square);
                   const isSelected = selected === square;
                   const isLast =
                     lastMove &&
-                    (lastMove.from === square || lastMove.to === square);
+                    (lastMove.from === square ||
+                      lastMove.to === square);
 
                   let className = "square";
 
@@ -207,38 +431,123 @@ export default function App() {
           </div>
         </div>
 
-        <div className={`player-card white ${whiteActive ? "active" : ""}`}>
+        <div
+          className={`player-card white ${
+            game.turn() === "w" ? "active" : ""
+          }`}
+        >
           <div className="avatar white-avatar">♔</div>
           <div>
             <div className="player-name">White</div>
             <div className="player-status">
-              {whiteActive ? "Đang đi" : "Chờ lượt"}
+              {game.turn() === "w" ? "Đang đi" : "Chờ lượt"}
             </div>
           </div>
         </div>
 
         <div className="info-panel">
-          <div className="info-title">Trạng thái</div>
-
           <div className="status-text">
             {game.isGameOver()
               ? "Kết thúc ván cờ"
               : game.inCheck()
                 ? "Chiếu tướng!"
-                : "Chọn quân để xem nước đi"}
-          </div>
-
-          <div className="info-title">Nước đi</div>
-
-          <div className="move-list">
-            {history.length === 0 ? (
-              <span className="empty">Chưa có nước đi</span>
-            ) : (
-              history.slice(-14).join("  •  ")
-            )}
+                : mode === "online"
+                  ? `Bạn cầm quân ${
+                      playerColor === "w" ? "Trắng" : "Đen"
+                    }`
+                  : "Tap quân → tap ô xanh để đi"}
           </div>
         </div>
       </main>
     </div>
+  );
+}
+
+export default function App() {
+  const [screen, setScreen] = useState("home");
+  const [mode, setMode] = useState("practice");
+  const [roomCode, setRoomCode] = useState("");
+  const [playerColor, setPlayerColor] = useState("w");
+  const [players, setPlayers] = useState(1);
+  const [gameKey, setGameKey] = useState(0);
+
+  const urlRoom = new URLSearchParams(window.location.search).get("room");
+
+  useEffect(() => {
+    if (urlRoom) {
+      setRoomCode(urlRoom);
+      setPlayerColor("b");
+      setScreen("game");
+      setMode("online");
+      setGameKey((value) => value + 1);
+    }
+  }, [urlRoom]);
+
+  function startPractice() {
+    setMode("practice");
+    setScreen("game");
+    setGameKey((value) => value + 1);
+  }
+
+  function startComputer() {
+    setMode("computer");
+    setScreen("game");
+    setGameKey((value) => value + 1);
+  }
+
+  function createRoom() {
+    const code = createRoomCode();
+    setRoomCode(code);
+    setPlayerColor("w");
+    setPlayers(1);
+    setScreen("waiting");
+  }
+
+  function joinRoom(code) {
+    setRoomCode(code);
+    setPlayerColor("b");
+    setScreen("game");
+    setMode("online");
+    setGameKey((value) => value + 1);
+  }
+
+  if (screen === "home") {
+    return (
+      <Home
+        onPractice={startPractice}
+        onComputer={startComputer}
+        onFriend={() => setScreen("friend")}
+      />
+    );
+  }
+
+  if (screen === "friend") {
+    return (
+      <FriendMode
+        onCreate={createRoom}
+        onJoin={joinRoom}
+        onBack={() => setScreen("home")}
+      />
+    );
+  }
+
+  if (screen === "waiting") {
+    return (
+      <WaitingRoom
+        code={roomCode}
+        players={players}
+        onBack={() => setScreen("home")}
+      />
+    );
+  }
+
+  return (
+    <GameBoard
+      key={gameKey}
+      mode={mode}
+      roomCode={roomCode}
+      playerColor={playerColor}
+      onExit={() => setScreen("home")}
+    />
   );
 }
